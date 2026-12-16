@@ -1,0 +1,1156 @@
+/* 페이퍼로지 — 한 가족을 굵기 셋으로 나눠 등록한다. 파일을 직접 고르지 않고
+   font-weight 로 고르게 하는 편이 규칙이 단순하다.
+     900 (9 Black)  제목
+     700 (7 Bold)   방 이름 (배치도 안 이름표 + 패널의 방 이름)
+     500 (5 Medium) 그 밖의 본문
+   경로는 이 파일 기준이다. Vite 가 알아서 dist/assets 로 옮기고 해시를 붙인다.
+   woff2 로 넣는다 — 같은 글꼴이 ttf 663KB 에서 160KB 로 줄어 세 벌 합쳐 480KB 다.
+   ttf 대체 경로는 두지 않았다. woff2 를 못 읽는 브라우저는 아래 맑은 고딕으로 간다.
+   swap 을 주는 이유: 그래도 세 벌을 다 받기 전에는 글자가 아예 안 보인다.
+   먼저 시스템 폰트로 그려두고 도착하면 바꿔 끼운다. */
+@font-face {
+  font-family: "Paperlogy";
+  src: url("../font/Paperlogy-5Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Paperlogy";
+  src: url("../font/Paperlogy-7Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Paperlogy";
+  src: url("../font/Paperlogy-9Black.woff2") format("woff2");
+  font-weight: 900;
+  font-display: swap;
+}
+
+:root {
+  --bg: #050b14;
+  --cyan: #22d3ee;
+  --ink: #dbeafe;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Paperlogy", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+  font-weight: 500; /* 본문 기본은 페이퍼로지 5 */
+}
+
+#scene {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* 방 이름표 레이어. 캔버스 위에 덮이지만 클릭은 그대로 통과시킨다 */
+#labels {
+  position: fixed;
+  inset: 0;
+  overflow: hidden; /* 화면 밖으로 나간 이름표를 잘라낸다 */
+  pointer-events: none;
+  user-select: none;
+}
+
+#labels[hidden] {
+  display: none;
+}
+
+#labels div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  /* 넘치면 줄바꿈. 긴 이름이 옆 방까지 침범하는 걸 이걸로 막는다.
+     한글은 어절 단위로 끊어야 읽히므로 keep-all 이 필요하다. */
+  max-width: 74px;
+  word-break: keep-all;
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: rgba(234, 246, 255, 0.88);
+  /* 어두운 테두리를 세 겹 겹친다. 이름표끼리 겹쳐도, 네온 선 위에 올라가도 읽힌다 */
+  text-shadow:
+    0 0 3px #050b14,
+    0 0 3px #050b14,
+    0 0 7px #050b14;
+  white-space: pre-line;
+}
+
+#labels div.on {
+  color: #ffffff;
+  text-shadow:
+    0 0 3px #050b14,
+    0 0 3px #050b14,
+    0 0 10px var(--cyan);
+}
+
+/* ------------------------------------------------------------------ 조작 패널
+   검색·필터·시점·층을 한 패널에 모은다. 예전에는 왼쪽(검색·필터)과
+   오른쪽(시점·층)으로 갈라져 있어서 눈과 손이 화면을 오갔다. */
+#ui {
+  position: fixed;
+  top: 22px;
+  left: 22px;
+  width: 272px;
+  max-height: calc(100vh - 44px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(6, 14, 26, 0.74);
+  border: 1px solid rgba(219, 234, 254, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(16px);
+  overflow: hidden;
+}
+
+#ui-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 14px 15px 18px;
+}
+
+#hud-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 900; /* 제목 — 페이퍼로지 9 */
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+  text-shadow: 0 0 16px rgba(34, 211, 238, 0.5);
+}
+
+/* 접기 버튼. 넓은 화면에서도 지도를 넓게 보고 싶을 때가 있다 */
+#ui-toggle {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  position: relative;
+  background: none;
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+#ui-toggle:hover {
+  border-color: rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.08);
+}
+
+/* 화살표는 문자 대신 테두리로 그린다. 폰트가 안 왔을 때도 모양이 같다 */
+#ui-toggle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -5px 0 0 -4px;
+  border-left: 1.5px solid rgba(219, 234, 254, 0.62);
+  border-bottom: 1.5px solid rgba(219, 234, 254, 0.62);
+  transform: rotate(45deg);
+  transition: transform 0.2s, margin 0.2s;
+}
+
+#ui.closed #ui-toggle::before {
+  margin: -2px 0 0 -4px;
+  transform: rotate(-135deg);
+}
+
+#ui-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 18px 18px;
+  overflow-y: auto;
+}
+
+#ui.closed #ui-body {
+  display: none;
+}
+
+#hud-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.85;
+  color: rgba(219, 234, 254, 0.42);
+}
+
+#hud-hint .touch {
+  display: none;
+}
+
+/* 구역 제목. 무엇을 고르는 칸인지 한 눈에 보이게 한다 */
+.grp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grp[hidden] {
+  display: none;
+}
+
+.grp h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: rgba(219, 234, 254, 0.34);
+}
+
+/* ------------------------------------------------------------------ 검색 */
+#search-wrap {
+  position: relative;
+}
+
+#search {
+  width: 100%;
+  height: 40px;
+  padding: 0 34px 0 14px;
+  font-family: inherit;
+  font-weight: inherit; /* 폼 요소는 굵기를 안 물려받는다 (UA 기본 400) */
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(219, 234, 254, 0.05);
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+#search::placeholder {
+  color: rgba(219, 234, 254, 0.3);
+}
+
+#search:focus {
+  background: rgba(219, 234, 254, 0.07);
+  border-color: rgba(34, 211, 238, 0.55);
+}
+
+#search-clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+  color: rgba(219, 234, 254, 0.45);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#search-clear:hover {
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.1);
+}
+
+#search-clear[hidden] {
+  display: none;
+}
+
+#search-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 252px;
+  overflow-y: auto;
+  background: rgba(8, 17, 30, 0.97);
+  border: 1px solid rgba(34, 211, 238, 0.26);
+  border-radius: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  z-index: 5;
+}
+
+#search-results[hidden] {
+  display: none;
+}
+
+#search-results button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-weight: inherit; /* 폼 요소는 굵기를 안 물려받는다 (UA 기본 400) */
+  font-size: 13px;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-bottom: 1px solid rgba(219, 234, 254, 0.06);
+  cursor: pointer;
+}
+
+#search-results button:last-child {
+  border-bottom: none;
+}
+
+#search-results button:hover,
+#search-results button.active {
+  background: rgba(34, 211, 238, 0.14);
+}
+
+#search-results .where {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: rgba(219, 234, 254, 0.4);
+}
+
+#search-results .none {
+  padding: 11px 12px;
+  font-size: 12px;
+  color: rgba(219, 234, 254, 0.4);
+}
+
+/* ------------------------------------------------------------------ 필터 칩 */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  font-family: inherit;
+  font-weight: inherit; /* 폼 요소는 굵기를 안 물려받는다 (UA 기본 400) */
+  font-size: 12px;
+  color: rgba(219, 234, 254, 0.6);
+  background: rgba(219, 234, 254, 0.05);
+  border: 1px solid rgba(219, 234, 254, 0.1);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, opacity 0.15s, background 0.15s;
+}
+
+.chips button[aria-pressed="false"] {
+  opacity: 0.4;
+}
+
+#legend button[aria-pressed="true"] {
+  color: #ffffff;
+  background: color-mix(in srgb, var(--swatch) 14%, transparent);
+  border-color: color-mix(in srgb, var(--swatch) 55%, transparent);
+}
+
+#types button[aria-pressed="true"] {
+  color: #ffffff;
+  border-color: rgba(219, 234, 254, 0.32);
+}
+
+#legend .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 8px var(--swatch);
+}
+
+.chips .n {
+  font-size: 11px;
+  color: rgba(219, 234, 254, 0.4);
+}
+
+/* ------------------------------------------------------------ 분절 버튼 묶음
+   시점·층처럼 '하나만 고르는' 것은 한 덩어리로 붙여 놓는다. 낱개 버튼이
+   흩어져 있는 것보다 무엇과 무엇 중 고르는지가 분명하다. */
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  background: rgba(219, 234, 254, 0.05);
+  border: 1px solid rgba(219, 234, 254, 0.08);
+  border-radius: 11px;
+}
+
+.seg button {
+  height: 32px;
+  padding: 0 4px;
+  font-family: inherit;
+  font-weight: inherit; /* 폼 요소는 굵기를 안 물려받는다 (UA 기본 400) */
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: rgba(219, 234, 254, 0.55);
+  background: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.seg button:hover {
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.1);
+}
+
+.seg button[aria-pressed="true"] {
+  color: #061018;
+  background: var(--cyan);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.35);
+}
+
+/* 시점은 '지금 어디' 가 아니라 '거기로 보내줘' 다. 누른 상태가 남지 않으므로
+   채워진 묶음으로 두면 아무것도 안 골라진 것처럼 보인다. 낱개 버튼으로 둔다. */
+#views {
+  background: none;
+  border: none;
+  padding: 0;
+  gap: 6px;
+}
+
+#views button {
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 9px;
+}
+
+#views button:hover {
+  border-color: rgba(34, 211, 238, 0.45);
+}
+
+/* 방 정보 패널. --accent 는 선택된 방의 동 색으로 JS 가 채운다.
+   넓은 화면에서는 고른 방 옆에 따라다니고(.pinned), 방이 화면 밖으로 나가면
+   여기 적힌 우측 하단으로 되돌아온다. */
+#panel {
+  --accent: var(--cyan);
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  min-width: 232px;
+  max-width: 300px;
+  padding: 16px 48px 18px 22px;
+  background: rgba(6, 14, 26, 0.72);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 6px;
+  box-shadow:
+    0 0 32px color-mix(in srgb, var(--accent) 16%, transparent),
+    0 12px 40px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  animation: panel-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* 좌측 액센트 바 */
+#panel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 14px var(--accent);
+}
+
+/* 고른 방 옆에 붙어 따라다니는 상태. 자리는 JS 가 매 프레임 left/top 으로 잡는다.
+   transform 을 안 쓰는 이유: 등장 애니메이션이 transform 을 쓰고 있어서 서로 덮어쓴다.
+   요소 하나뿐이라 left/top 으로 옮겨도 비용이 문제되지 않는다. */
+#panel.pinned {
+  right: auto;
+  bottom: auto;
+}
+
+/* 위치가 매 프레임 바뀌므로 등장 애니메이션은 투명도만 건드린다 */
+@keyframes panel-in {
+  from {
+    opacity: 0;
+  }
+}
+
+#panel[hidden] {
+  display: none;
+}
+
+#panel-meta {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+#panel-meta span {
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+#panel-meta #panel-type,
+#panel-meta #panel-parts {
+  color: rgba(219, 234, 254, 0.55);
+  background: rgba(219, 234, 254, 0.06);
+  border-color: rgba(219, 234, 254, 0.12);
+}
+
+#panel-name {
+  font-size: 23px;
+  /* 이것도 방 이름이라 배치도 안 이름표와 같은 굵기(7)로 맞춘다 */
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+#panel-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  color: rgba(219, 234, 254, 0.4);
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+#panel-close:hover {
+  color: var(--accent);
+}
+
+#panel-book {
+  margin-top: 12px;
+  padding: 9px 16px;
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: 13px;
+  color: #061018;
+  background: var(--accent);
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 40%, transparent);
+  transition: filter 0.15s;
+}
+
+#panel-book:hover {
+  filter: brightness(1.12);
+}
+
+#panel-book[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ 예약 창 */
+#resv {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  color: var(--ink);
+  background: rgba(8, 17, 30, 0.97);
+  border: 1px solid rgba(34, 211, 238, 0.24);
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+}
+
+#resv::backdrop {
+  background: rgba(3, 8, 16, 0.66);
+  backdrop-filter: blur(3px);
+}
+
+#resv-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  max-height: calc(100vh - 48px);
+  padding: 20px;
+  overflow-y: auto;
+}
+
+#resv header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#resv header > div {
+  flex: 1;
+}
+
+#resv-where {
+  margin: 0 0 3px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+}
+
+#resv-room {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+#resv-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 19px;
+  line-height: 1;
+  color: rgba(219, 234, 254, 0.45);
+  background: none;
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#resv-close:hover {
+  color: var(--cyan);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
+#resv-offline {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.09);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-radius: 9px;
+}
+
+#resv-offline[hidden] {
+  display: none;
+}
+
+#resv-offline code {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+
+.resv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.resv-row > span {
+  flex: none;
+  width: 46px;
+  font-size: 12px;
+  color: rgba(219, 234, 254, 0.42);
+}
+
+/* 타입을 하나씩 적으면 새 타입을 쓸 때마다 빠뜨린다. 실제로 연락처를
+   type="email" 로 바꿨을 때 이 목록에 없어서 브라우저 기본 모양이 나왔다. */
+.resv-row input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(219, 234, 254, 0.05);
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 9px;
+  outline: none;
+  color-scheme: dark;
+}
+
+.resv-row input:focus {
+  border-color: rgba(34, 211, 238, 0.55);
+}
+
+.resv-row .seg {
+  flex: 1;
+}
+
+.resv-times-in {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.resv-times-in em {
+  font-style: normal;
+  color: rgba(219, 234, 254, 0.35);
+}
+
+#resv-times[hidden] {
+  display: none;
+}
+
+/* 교시 칩 */
+.resv-periods {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 6px;
+}
+
+.resv-periods[hidden] {
+  display: none;
+}
+
+/* 예약 현황을 받아오는 동안. 이때 고르면 이미 잡힌 교시를 고를 수 있다 */
+.resv-periods.loading {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.resv-period {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 6px;
+  font-family: inherit;
+  color: rgba(219, 234, 254, 0.62);
+  background: rgba(219, 234, 254, 0.04);
+  border: 1px solid rgba(219, 234, 254, 0.1);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.resv-period b {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.resv-period i {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.65;
+}
+
+.resv-period u {
+  text-decoration: none;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(251, 191, 36, 0.75);
+}
+
+.resv-period:hover:not(:disabled):not(.taken) {
+  color: var(--cyan);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
+/* 고른 교시. 배경을 통째로 칠하면 글자가 배경에 묻혀 몇 교시인지 안 보인다
+   (특히 폰에서). 테두리와 글자색으로만 표시하고 배경은 아주 옅게만 깐다. */
+.resv-period[aria-pressed="true"] {
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px var(--cyan) inset;
+}
+
+.resv-period[aria-pressed="true"] i {
+  opacity: 0.9;
+}
+
+/* 이미 예약된 교시. 지우지 않고 남겨서 '왜 못 고르는지' 가 보이게 한다 */
+.resv-period.taken {
+  color: rgba(219, 234, 254, 0.26);
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(219, 234, 254, 0.05) 0 4px,
+    transparent 4px 8px
+  );
+  cursor: not-allowed;
+}
+
+.resv-period:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.resv-span {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(219, 234, 254, 0.4);
+}
+
+.resv-span.ok {
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.resv-msg {
+  margin: 0;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.1);
+  border-radius: 9px;
+}
+
+.resv-msg.bad {
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.resv-msg[hidden] {
+  display: none;
+}
+
+#resv footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 3px;
+}
+
+.resv-note {
+  flex: 1;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(219, 234, 254, 0.38);
+}
+
+#resv-submit {
+  flex: none;
+  height: 40px;
+  padding: 0 20px;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  color: #061018;
+  background: var(--cyan);
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+#resv-submit:disabled {
+  color: rgba(219, 234, 254, 0.3);
+  background: rgba(219, 234, 254, 0.08);
+  cursor: not-allowed;
+}
+
+/* WebGL 실패 시 검은 화면 대신 이유를 보여준다 */
+#fallback {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px;
+  text-align: center;
+  background: var(--bg);
+}
+
+#fallback[hidden] {
+  display: none;
+}
+
+#fallback strong {
+  font-size: 18px;
+  color: #f87171;
+}
+
+#fallback p {
+  margin: 0;
+  max-width: 520px;
+  font-size: 13px;
+  line-height: 1.9;
+  color: rgba(219, 234, 254, 0.75);
+}
+
+#fallback p code,
+#fallback p b {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(34, 211, 238, 0.12);
+  color: var(--cyan);
+  font-family: Consolas, monospace;
+}
+
+#fallback > code {
+  max-width: 620px;
+  font-size: 11px;
+  word-break: break-all;
+  color: rgba(219, 234, 254, 0.3);
+}
+
+/* ------------------------------------------------------------------ 좁은 화면
+   조작 패널을 아래 시트로 내린다. 엄지가 닿는 곳이고, 왼쪽에 세로로 세워두면
+   가로폭의 절반을 먹어 정작 지도가 안 보인다.
+   정보 패널은 반대로 위로 올린다. 둘 다 아래에 두면 서로 가린다. */
+@media (max-width: 720px) {
+  #ui {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 72vh;
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.5);
+    /* 홈 인디케이터가 있는 기기에서 마지막 줄이 가려지지 않게 한다 */
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* 시트를 잡아 여닫는 손잡이처럼 보이게 한다 */
+  #ui-head {
+    padding: 14px 16px;
+  }
+
+  #ui-body {
+    padding: 0 16px 18px;
+  }
+
+  #hud-hint .pc {
+    display: none;
+  }
+
+  #hud-hint .touch {
+    display: inline;
+  }
+
+  /* 손가락으로 누르는 곳은 키운다 */
+  #ui-toggle {
+    width: 38px;
+    height: 38px;
+  }
+
+  .chips button {
+    padding: 8px 13px;
+    font-size: 13px;
+  }
+
+  .seg button {
+    height: 40px;
+    font-size: 13px;
+  }
+
+  #search {
+    height: 44px;
+    font-size: 14px;
+  }
+
+  #search-results button {
+    padding: 12px;
+  }
+
+  #panel {
+    top: 14px;
+    right: 14px;
+    bottom: auto;
+    left: 14px;
+    min-width: 0;
+    padding: 13px 44px 15px 18px;
+  }
+
+  #panel-name {
+    font-size: 20px;
+  }
+
+  /* 손가락으로 누르는 버튼이라 폭을 꽉 채우고 키운다 */
+  #panel-book {
+    width: 100%;
+    height: 46px;
+    margin-top: 13px;
+    font-size: 15px;
+  }
+
+  /* 이름표는 화면이 작을수록 오히려 더 잘 보여야 한다. 겹침이 늘어나는 대신
+     테두리를 두껍게 하고 글자를 하얗게 해서 하나하나는 확실히 읽히게 한다. */
+  #labels div {
+    max-width: 80px;
+    font-size: 11px;
+    color: #ffffff;
+    text-shadow:
+      0 0 4px #050b14,
+      0 0 4px #050b14,
+      0 0 4px #050b14,
+      0 0 9px #050b14;
+  }
+}
+
+/* ------------------------------------------------------- 예약 현황 (그 날 전체) */
+#open-status {
+  height: 38px;
+  font-family: inherit;
+  font-weight: inherit;
+  font-size: 12px;
+  color: rgba(219, 234, 254, 0.62);
+  background: rgba(219, 234, 254, 0.05);
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+#open-status:hover {
+  color: var(--cyan);
+  border-color: rgba(34, 211, 238, 0.45);
+}
+
+#resv-status {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  color: var(--ink);
+  background: rgba(8, 17, 30, 0.97);
+  border: 1px solid rgba(34, 211, 238, 0.24);
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+}
+
+/* ★ display 는 [open] 일 때만 준다.
+   dialog 자체에 display 를 걸면 브라우저 기본 규칙 dialog:not([open]) { display: none }
+   을 작성자 스타일이 덮어써서, close() 뒤에도 카드가 그대로 남는다.
+   (최상위 레이어에서만 빠져나가므로 배경막만 사라지고 카드는 보인다.)
+   예약 창(#resv)은 display 를 자식 #resv-form 에 걸어서 이 문제가 없다. */
+#resv-status[open] {
+  display: flex;
+}
+
+#resv-status::backdrop {
+  background: rgba(3, 8, 16, 0.66);
+  backdrop-filter: blur(3px);
+}
+
+#resv-status header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#resv-status header > div {
+  flex: 1;
+}
+
+#resv-status h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.resv-x {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 19px;
+  line-height: 1;
+  color: rgba(219, 234, 254, 0.45);
+  background: none;
+  border: 1px solid rgba(219, 234, 254, 0.12);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.resv-x:hover {
+  color: var(--cyan);
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
+#resv-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.resv-status-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(219, 234, 254, 0.04);
+  border-radius: 9px;
+}
+
+.resv-status-row b {
+  flex: none;
+  font-size: 12px;
+  color: var(--cyan);
+}
+
+.resv-status-row em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.resv-status-row i {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  text-align: right;
+  color: rgba(219, 234, 254, 0.42);
+}
+
+.resv-none {
+  margin: 0;
+  padding: 16px 12px;
+  font-size: 12px;
+  text-align: center;
+  color: rgba(219, 234, 254, 0.4);
+}
+
+/* 방마다 붙는 이용 규칙 (plan.config.json 의 reservable 안 note) */
+#resv-note {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: rgba(219, 234, 254, 0.72);
+  background: rgba(219, 234, 254, 0.05);
+  border-left: 2px solid var(--cyan);
+  border-radius: 0 8px 8px 0;
+}
+
+#resv-note[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------ 모바일: 닫기 버튼 크기
+   ★ 이 블록은 파일 끝에 있어야 한다. 위쪽 @media(909줄)에 넣으면 .resv-x 기본
+   정의가 그보다 뒤에 있어서(같은 특이도라 소스 순서로 갈린다) 30px 이 이긴다.
+   닫기 버튼도 손가락으로 누른다. 30px 은 빗나가기 쉽고, showModal() 이라 배경을
+   눌러도 안 닫히는 데다 폰에는 Esc 도 없어서 한 번 빗나가면 빠져나갈 길이 없다.
+   #panel-book 과 같은 46px 로 키운다. */
+@media (max-width: 720px) {
+  #resv-close,
+  .resv-x {
+    width: 46px;
+    height: 46px;
+    font-size: 24px;
+  }
+}

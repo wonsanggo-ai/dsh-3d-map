@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>서부고 배치도 3D</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23050b14'/><rect x='2.5' y='2.5' width='11' height='11' fill='none' stroke='%2322d3ee'/></svg>"
+    />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <!-- 방 이름표. 씬이 아니라 캔버스 위 DOM 이다 (블룸에 글자가 뭉개지지 않게).
+         내용은 JS 가 채우고, 층별 뷰에서만 보인다. -->
+    <div id="labels" hidden></div>
+
+    <!-- 조작은 전부 한 곳에 모은다. 넓은 화면에서는 왼쪽 패널,
+         좁은 화면에서는 아래 시트로 바뀐다 (style.css 의 미디어 쿼리).
+         칩과 버튼 내용은 rooms.json 의 meta 를 보고 JS 가 만든다. -->
+    <aside id="ui">
+      <div id="ui-head">
+        <div id="hud-title">서부고 배치도</div>
+        <button
+          id="ui-toggle"
+          type="button"
+          aria-expanded="true"
+          aria-controls="ui-body"
+          aria-label="조작 패널 접기"
+        ></button>
+      </div>
+
+      <div id="ui-body">
+        <!-- 조작법은 입력 장치에 따라 다르다. 마우스 안내를 폰에서 보여주면
+             아무 도움이 안 되므로 화면 폭에 따라 갈아 끼운다. -->
+        <p id="hud-hint">
+          <span class="pc">드래그 회전 · 휠 줌 · 우클릭 팬</span>
+          <span class="touch">한 손가락 회전 · 두 손가락 확대·이동</span>
+          <br />교실을 누르면 이름이 표시됩니다
+        </p>
+
+        <div id="search-wrap">
+          <input
+            id="search"
+            type="text"
+            placeholder="방 이름 검색 (예: 보건실, 2-1)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="search-clear" type="button" aria-label="지우기" hidden>
+            &times;
+          </button>
+          <div id="search-results" hidden></div>
+        </div>
+
+        <section class="grp">
+          <h2>동</h2>
+          <div id="legend" class="chips"></div>
+        </section>
+
+        <section class="grp">
+          <h2>종류</h2>
+          <div id="types" class="chips"></div>
+        </section>
+
+        <section class="grp">
+          <h2>시점</h2>
+          <div id="views" class="seg"></div>
+        </section>
+
+        <section class="grp">
+          <h2>예약</h2>
+          <button id="open-status" type="button">예약 현황 보기</button>
+        </section>
+
+        <!-- 층이 1개뿐이면 JS 가 이 구역을 통째로 숨긴다 -->
+        <section class="grp" id="sec-floors" hidden>
+          <h2>층</h2>
+          <div id="floors" class="seg"></div>
+        </section>
+      </div>
+    </aside>
+
+    <div id="panel" hidden>
+      <button id="panel-close" type="button" aria-label="닫기">&times;</button>
+      <div id="panel-meta">
+        <span id="panel-building"></span>
+        <span id="panel-type"></span>
+        <span id="panel-parts"></span>
+      </div>
+      <div id="panel-name"></div>
+      <!-- 예약을 받는 방일 때만 JS 가 드러낸다 -->
+      <button id="panel-book" type="button" hidden>예약하기</button>
+    </div>
+
+    <div id="fallback" hidden>
+      <strong id="fallback-title"></strong>
+      <p id="fallback-msg"></p>
+      <code id="fallback-detail"></code>
+    </div>
+
+    <!-- 검은 화면으로 조용히 죽지 않게 하는 가드. 모듈 스크립트보다 먼저 돈다. -->
+    <script>
+      window.showFallback = function (title, msg, detail) {
+        var el = document.getElementById("fallback");
+        if (!el || !el.hidden) return; // 첫 번째 원인만 표시
+        document.getElementById("fallback-title").textContent = title;
+        document.getElementById("fallback-msg").innerHTML = msg;
+        document.getElementById("fallback-detail").textContent = detail || "";
+        el.hidden = false;
+      };
+
+      // main.js 가 시작되면 __appBooted 를 세운다. 일정 시간 안에 안 세워지면
+      // 모듈이 아예 실행되지 못한 것이므로 이유를 화면에 띄운다.
+      // (빌드본 dist/index.html 은 번들이라 file:// 에서도 정상 동작하므로,
+      //  프로토콜만 보고 미리 경고하면 멀쩡한 페이지를 가려버린다.)
+      function notBooted(detail) {
+        if (window.__appBooted) return;
+        if (location.protocol === "file:") {
+          window.showFallback(
+            "개발 서버를 통해 열어야 합니다.",
+            "파일을 더블클릭해서 연 상태입니다(<code>file://</code>). 개발용 " +
+              "<code>index.html</code> 은 <code>import ... from &quot;three&quot;</code> 를 " +
+              "브라우저가 해석하지 못해 3D가 전혀 실행되지 않습니다." +
+              "<br /><br />터미널에서 <code>npm run dev</code> 를 실행한 뒤 " +
+              "<b>http://localhost:5173/</b> 로 여세요." +
+              "<br />더블클릭으로 열고 싶다면 <code>npm run build</code> 후 " +
+              "<b>dist/index.html</b> 을 여시면 됩니다.",
+            detail || location.href
+          );
+        } else {
+          window.showFallback(
+            "3D 스크립트가 실행되지 않았습니다.",
+            "아래 메시지를 그대로 알려주시면 원인을 찾을 수 있습니다.",
+            detail || "main.js 가 로드되지 않았습니다."
+          );
+        }
+      }
+
+      window.addEventListener("error", function (e) {
+        notBooted(e.message || String(e.error || e));
+      });
+      setTimeout(notBooted, 2000);
+    </script>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
