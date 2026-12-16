@@ -99,6 +99,63 @@ body {
     0 0 10px var(--cyan);
 }
 
+/* 주변 환경 랜드마크 라벨 */
+#env-labels {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+#env-labels[hidden] {
+  display: none;
+}
+
+.env-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(6, 14, 28, 0.72);
+  border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 42%, transparent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  white-space: nowrap;
+}
+
+.env-badge .env-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgba(234, 246, 255, 0.92);
+}
+
+.env-badge .env-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #38bdf8);
+  box-shadow: 0 0 6px var(--accent, #38bdf8);
+}
+
+.env-badge .env-sub {
+  font-size: 9px;
+  font-weight: 500;
+  color: rgba(186, 210, 236, 0.72);
+}
+
+#toggle-env {
+  --swatch: #38bdf8;
+}
+
 /* ------------------------------------------------------------------ 조작 패널
    검색·필터·시점·층을 한 패널에 모은다. 예전에는 왼쪽(검색·필터)과
    오른쪽(시점·층)으로 갈라져 있어서 눈과 손이 화면을 오갔다. */

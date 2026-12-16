@@ -11,6 +11,7 @@ import {
   createEdges,
 } from "./materials.js";
 import { createBackdrop, createGround, createReflection } from "./environment.js";
+import { createSurroundings } from "./surroundings.js";
 import { createComposer, BLOOM, QUALITY } from "./postfx.js";
 import {
   isReservable,
@@ -44,7 +45,7 @@ const FOG_COLOR = 0x061020; // 배경막 수평선 톤과 맞춘다
 // FogExp2 는 카메라와의 "절대 거리" 로 계산되므로 씬 스케일에 맞춰야 한다.
 // 고정값 0.008 은 이 모델(카메라 거리 약 237단위)에서 화면을 새까맣게 만든다.
 // 그래서 밀도를 직접 쓰지 않고 "카메라 거리에서 이만큼 남는다" 로부터 역산한다.
-const FOG_VISIBILITY_AT_CAMERA = 0.88;
+const FOG_VISIBILITY_AT_CAMERA = 0.92;
 
 const DIM_OTHERS = 0.28; // 방을 선택했을 때 나머지를 누르는 정도
 const REVEAL_SECONDS = 0.8;
@@ -620,7 +621,7 @@ const dist = fitDistance(roomsData.rooms, center);
 
 camera.position.copy(center).addScaledVector(dir, dist);
 camera.near = dist / 100;
-camera.far = dist * 8;
+camera.far = dist * 12;
 camera.updateProjectionMatrix();
 
 // 이제 거리를 아니까 안개 밀도를 역산한다: exp(-(d*dist)^2) = 목표 가시성
@@ -629,12 +630,9 @@ scene.fog.density = Math.sqrt(-Math.log(FOG_VISIBILITY_AT_CAMERA)) / dist;
 controls.target.copy(center);
 
 // 줌 한계. 기준은 '전체가 딱 들어오는 거리' 인 dist 다.
-// 밖으로는 그 1.6배까지만 — 더 빼면 건물이 안개 속 점이 되고 되돌아오기 어렵다.
-// 안쪽은 넉넉히 열어둔다. flyToRoom 이 제일 작은 방(엘리베이터 8.5㎡)에 다가갈 때
-// 쓰는 거리보다 작아야 한다. 안 그러면 검색으로 방을 고를 때마다 컨트롤이
-// 카메라를 도로 밀어내 화면이 튄다.
+// 밖으로는 주변 환경(운동장·평리중·아파트 단지)까지 한눈에 보이도록 2.5배까지 열어둔다.
 controls.minDistance = dist * 0.04;
-controls.maxDistance = dist * 1.6;
+controls.maxDistance = dist * 2.5;
 
 controls.update();
 
@@ -643,13 +641,78 @@ const bounds = roomsData.meta.bounds;
 const spanX = (bounds.x[1] - bounds.x[0]) * SCALE;
 const spanZ = (bounds.z[1] - bounds.z[0]) * SCALE;
 
-const backdrop = createBackdrop(dist * 3);
+const backdrop = createBackdrop(dist * 5.5);
 scene.add(backdrop);
 
-const ground = createGround(Math.max(spanX, spanZ) * 3.2);
+const ground = createGround(Math.max(spanX, spanZ) * 5.2);
 ground.position.x = center.x;
 ground.position.z = center.z;
 scene.add(ground);
+
+// 주변 환경 (1동 앞 운동장, 3동 뒤 초등학교 담벼락·운동장, 동쪽 평리중, 서쪽 대로·아파트)
+const { group: surroundings, landmarks } = createSurroundings(bounds, SCALE);
+scene.add(surroundings);
+
+// 주변 지명 라벨 (DOM 레이어)
+const envLabelsEl = document.getElementById("env-labels");
+const envLabels = landmarks.map((lm) => {
+  const el = document.createElement("div");
+  el.className = "env-badge";
+  el.style.setProperty("--accent", lm.accent);
+  const name = document.createElement("span");
+  name.className = "env-name";
+  const dot = document.createElement("span");
+  dot.className = "env-dot";
+  name.appendChild(dot);
+  name.appendChild(document.createTextNode(lm.label));
+  el.appendChild(name);
+  if (lm.sub) {
+    const sub = document.createElement("span");
+    sub.className = "env-sub";
+    sub.textContent = lm.sub;
+    el.appendChild(sub);
+  }
+  envLabelsEl.appendChild(el);
+  return { pos: lm.pos, el, shown: true };
+});
+
+let showSurroundings = true;
+const envPos = new THREE.Vector3();
+
+function updateEnvLabels() {
+  if (envLabelsEl.hidden === showSurroundings) {
+    envLabelsEl.hidden = !showSurroundings;
+  }
+  if (!showSurroundings) return;
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (const l of envLabels) {
+    envPos.copy(l.pos).project(camera);
+    const x = (envPos.x * 0.5 + 0.5) * w;
+    const y = (-envPos.y * 0.5 + 0.5) * h;
+    const show =
+      envPos.z <= 1 && x >= -60 && x <= w + 60 && y >= -40 && y <= h + 40;
+    if (show !== l.shown) {
+      l.el.style.display = show ? "" : "none";
+      l.shown = show;
+    }
+    if (!show) continue;
+    l.el.style.transform =
+      "translate(-50%,-50%) translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)";
+  }
+}
+
+const toggleEnvBtn = document.getElementById("toggle-env");
+if (toggleEnvBtn) {
+  toggleEnvBtn.addEventListener("click", () => {
+    showSurroundings = !showSurroundings;
+    surroundings.visible = showSurroundings;
+    toggleEnvBtn.setAttribute("aria-pressed", String(showSurroundings));
+    updateEnvLabels();
+    requestRender();
+  });
+}
 
 // 반사는 맨 아래층만. 위층까지 비추면 바닥 아래가 복잡해져 오히려 지저분하다.
 const baseFloorMeshes = roomMeshes.filter(
@@ -1239,6 +1302,7 @@ function animate() {
 
   // 렌더 뒤에 부른다. 카메라·오브젝트 행렬이 최신이라 따로 갱신할 필요가 없다.
   updateLabels();
+  updateEnvLabels();
   updatePanelAnchor();
 }
 
@@ -1262,6 +1326,7 @@ window.__dbg = {
   roomMeshes,
   reflection,
   ground,
+  surroundings,
   backdrop,
   bloom,
   rooms: roomsData.rooms,
